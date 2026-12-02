@@ -38,6 +38,8 @@ An Attitude and Heading Reference System (AHRS) takes information from the Inert
 
  - Version 2.4.2 fixed a jump in the Extended Kalman Filter when roll crosses ±180 degrees. The gyro prediction (for example +181°) and the accelerometer roll (−179°) describe the same attitude but were treated as 360° apart, which pulled the estimate a long way off for several updates. The roll correction now uses the shortest signed angle and the reported roll is wrapped to ±180°. `ekfTest` now rolls through the seam in both directions and prints a PASS/FAIL summary. `library.properties` now declares the `Reefwing_imuTypes` dependency, so the Library Manager offers to install it with this library.
 
+ - Version 2.4.3 fixed the Madgwick filter returning NaN when the sensor readings exactly match the current attitude. In that case the gradient descent correction is zero, and normalising it divided by zero, which corrupted the quaternion even with beta set to 0. A level, stationary start with ideal data was enough to trigger it. The correction is now skipped when it is zero, while the gyro is still integrated and the quaternion normalised. A synthetic `madgwickTest` sketch was added.
+
  A complete description of this library is available in our Medium article: [Reefwing AHRS Arduino Library for Drones](https://reefwing.medium.com/reefwing-ahrs-arduino-library-for-drones-part-1-6d6457231764).
 
 ## Reefwing IMU Types
@@ -424,3 +426,7 @@ For each candidate beta the sketch resets the AHRS, applies the gain with `setBe
 
 This sketch needs no IMU. It feeds a synthetic gyroscope signal into the `NONE` fusion path (which shares `updateEulerAngles()` with `CLASSIC`) one body axis at a time and checks that a rotation about X, Y and Z lands in roll, pitch and yaw respectively with the correct magnitude in degrees. A fourth case rolls to 90 degrees and then applies a body pitch rate, which should change yaw rather than pitch, to check the Euler rate transformation. It prints a PASS/FAIL line for each case. It is too large for the 30 KB flash of the classic Arduino Nano, so run it on one of the 32-bit boards. The `ekfTest` sketch does the same job for the Extended Kalman Filter using a synthetic roll/pitch motion profile.
 
+
+## Examples - madgwickTest.ino
+
+This sketch needs no IMU. It drives `madgwickUpdate()` with synthetic data and prints a PASS/FAIL line for each case. Three cases feed the filter sensor readings that exactly match the current attitude (level and still, with and without magnetometer data, and with beta set to 0) and check that the quaternion stays at identity rather than becoming NaN. A fourth checks that the gyro is still integrated when the correction is zero, and a fifth checks that the filter still converges on a 30 degree roll.

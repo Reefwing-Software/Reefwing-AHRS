@@ -5,8 +5,8 @@
   @copyright  Please see the accompanying LICENSE file.
 
   Code:        David Such
-  Version:     2.4.2
-  Date:        25/11/26
+  Version:     2.4.3
+  Date:        02/12/26
 
   1.0.0 Original Release.                         22/02/22
   1.1.0 Added NONE fusion option.                 25/05/22
@@ -27,6 +27,7 @@
   2.4.0 Added EKF Q and R noise setters           22/11/26
   2.4.1 Fixed build on boards without BOARD_NAME  22/11/26
   2.4.2 EKF roll wrap at 180 deg, depends added   25/11/26
+  2.4.3 Madgwick NaN on zero correction fixed     02/12/26
 
 
   Credits: - The C++ code for our quaternion position update 
@@ -691,12 +692,18 @@ void ReefwingAHRS::madgwickUpdate(SensorData d, float deltaT) {
   s2 = -_2q0 * (2.0f * q1q3 - _2q0q2 - d.ax) + _2q3 * (2.0f * q0q1 + _2q2q3 - d.ay) - 4.0f * _q.q2 * (1.0f - 2.0f * q1q1 - 2.0f * q2q2 - d.az) + (-_4bx * _q.q2 - _2bz * _q.q0) * (_2bx * (0.5f - q2q2 - q3q3) + _2bz * (q1q3 - q0q2) - d.mx) + (_2bx * _q.q1 + _2bz * _q.q3) * (_2bx * (q1q2 - q0q3) + _2bz * (q0q1 + q2q3) - d.my) + (_2bx * _q.q0 - _4bz * _q.q2) * (_2bx * (q0q2 + q1q3) + _2bz * (0.5f - q1q1 - q2q2) - d.mz);
   s3 = _2q1 * (2.0f * q1q3 - _2q0q2 - d.ax) + _2q2 * (2.0f * q0q1 + _2q2q3 - d.ay) + (-_4bx * _q.q3 + _2bz * _q.q1) * (_2bx * (0.5f - q2q2 - q3q3) + _2bz * (q1q3 - q0q2) - d.mx) + (-_2bx * _q.q0 + _2bz * _q.q2) * (_2bx * (q1q2 - q0q3) + _2bz * (q0q1 + q2q3) - d.my) + _2bx * _q.q1 * (_2bx * (q0q2 + q1q3) + _2bz * (0.5f - q1q1 - q2q2) - d.mz);
   
-  norm = sqrt(s0 * s0 + s1 * s1 + s2 * s2 + s3 * s3);    // normalise step magnitude
-  norm = 1.0f/norm;
-  s0 *= norm;
-  s1 *= norm;
-  s2 *= norm;
-  s3 *= norm;
+  // Normalise step magnitude. When the sensor readings exactly match the
+  // current attitude the step is zero: there is no correction to apply, and
+  // dividing by its norm would turn the quaternion into NaN (even with
+  // beta = 0). In that case leave the step at zero and just integrate the gyro.
+  norm = sqrt(s0 * s0 + s1 * s1 + s2 * s2 + s3 * s3);
+  if (norm > 0.0f) {
+    norm = 1.0f/norm;
+    s0 *= norm;
+    s1 *= norm;
+    s2 *= norm;
+    s3 *= norm;
+  }
 
   // Compute rate of change of quaternion
   qDot0 = 0.5f * (-_q.q1 * d.gx - _q.q2 * d.gy - _q.q3 * d.gz) - _beta * s0;
@@ -711,12 +718,14 @@ void ReefwingAHRS::madgwickUpdate(SensorData d, float deltaT) {
   _q.q3 += qDot3 * deltaT;
 
   norm = sqrt(_q.q0 * _q.q0 + _q.q1 * _q.q1 + _q.q2 * _q.q2 + _q.q3 * _q.q3);    // normalise quaternion
-  norm = 1.0f/norm;
+  if (norm > 0.0f) {
+    norm = 1.0f/norm;
 
-  _q.q0 = _q.q0 * norm;
-  _q.q1 = _q.q1 * norm;
-  _q.q2 = _q.q2 * norm;
-  _q.q3 = _q.q3 * norm;
+    _q.q0 = _q.q0 * norm;
+    _q.q1 = _q.q1 * norm;
+    _q.q2 = _q.q2 * norm;
+    _q.q3 = _q.q3 * norm;
+  }
 }
 
 void ReefwingAHRS::mahonyUpdate(SensorData d, float deltaT) {
